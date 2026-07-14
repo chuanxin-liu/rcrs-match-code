@@ -37,6 +37,20 @@ public class CxTacticsPoliceForce extends TacticsPoliceForce {
     private ExtAction actionExtClear;
     private ExtAction actionExtMove;
 
+    // 卡死检测
+    private EntityID lastPosition = null;
+    private int stuckCount = 0;
+    private static final int STUCK_THRESHOLD = 5;
+
+    // ExtActionClear 检测：上次清障是否有效
+    private EntityID lastClearedBlockade = null;
+    private int lastClearedCost = -1;
+
+    // 兜底清障：记录上次清的顶点
+    private EntityID lastClearedFallback = null;
+    private int lastClearedFallbackCost = -1;
+    private int apexIndex = 0;
+
     @Override
     public void initialize(AgentInfo agentInfo, WorldInfo worldInfo,
             ScenarioInfo scenarioInfo, ModuleManager moduleManager,
@@ -91,37 +105,103 @@ public class CxTacticsPoliceForce extends TacticsPoliceForce {
             return new ActionRest();
         }
 
-        // ===== 3. 强力就地清障（打破 Move 卡死循环） =====
-        StandardEntity position = worldInfo.getPosition(me);
-        if (position != null && position instanceof Road) {
-            Road currentRoad = (Road) position;
-            if (currentRoad.isBlockadesDefined() && !currentRoad.getBlockades().isEmpty()) {
-                // 让官方组件生成动作
-                Action clearAction = this.actionExtClear.setTarget(currentRoad.getID()).calc().getAction();
-
-                // 如果官方组件想让你移动（说明距离不够），用 AKClearArea 绕开距离检查
-                if (clearAction != null && clearAction.getClass() == ActionMove.class) {
-                    for (EntityID bid : currentRoad.getBlockades()) {
-                        Blockade b = (Blockade) worldInfo.getEntity(bid);
-                        if (b != null) {
-                            return new ActionClear(b.getX(), b.getY(), b);  // AKClearArea，不校验距离
-                        }
-                    }
-                }
-
-                if (clearAction != null) {
-                    return clearAction;
-                }
-            }
+        // ===== 3. 卡死检测 =====
+        EntityID myPos = me.getPosition();
+        if (myPos.equals(this.lastPosition)) {
+            this.stuckCount++;
+        } else {
+            this.stuckCount = 0;
+            this.lastPosition = myPos;
         }
 
-        // ===== 4. RoadDetector 找目标 → ExtActionClear 生成动作 =====
+        System.out.println("[CxTacticsPoliceForce] t=" + agentInfo.getTime()
+            + " pos=" + myPos + " stuck=" + stuckCount);
+
+        if (this.stuckCount >= STUCK_THRESHOLD) {
+            this.stuckCount = 0;
+            return new ActionClear(me.getX(), me.getY());
+        }
+
+        // ===== 4. 路上有路障 → ExtActionClear 优先，卡住则兜底 =====
+        StandardEntity pos = worldInfo.getPosition(me);
+        if (pos instanceof Road) {
+            Road road = (Road) pos;
+            if (road.isBlockadesDefined() && !road.getBlockades().isEmpty()) {
+                // 如果这条路已经试过太多方向无效，直接放弃步骤4，走步骤5找新目标
+                if (this.apexIndex > 30) {
+                    System.out.println("  [skip] road=" + road.getID() + " give up, try other roads");
+                    this.apexIndex = 0;
+                } else {
+                    // 找第一个有效路障
+                    boolean clearStuck = false;
+                    for (EntityID bid : road.getBlockades()) {
+                        Blockade b = (Blockade) worldInfo.getEntity(bid);
+                        if (b != null && b.isRepairCostDefined() && b.getRepairCost() > 0) {
+                            if (bid.equals(this.lastClearedBlockade) && b.getRepairCost() == this.lastClearedCost) {
+                                clearStuck = true;
+                            }
+                            this.lastClearedBlockade = bid;
+                            this.lastClearedCost = b.getRepairCost();
+                            break;
+                        }
+                    }
+
+                    // ExtActionClear：ActionMove卡住 或 上次ActionClear没效果 → 拒绝
+                    Action action = this.actionExtClear.setTarget(road.getID()).calc().getAction();
+                    boolean skip = (action instanceof ActionMove && this.stuckCount > 2) || (action instanceof ActionClear && clearStuck);
+                    if (action != null && !skip) {
+                        System.out.println("  [clear-ext] action=" + action.getClass().getSimpleName());
+                        return action;
+                    }
+
+                    // 兜底：向顶点方向延伸发光束
+                    for (EntityID bid : road.getBlockades()) {
+                        Blockade b = (Blockade) worldInfo.getEntity(bid);
+                        if (b != null && b.isRepairCostDefined() && b.getRepairCost() > 0
+                                && b.isApexesDefined()) {
+                            int cost = b.getRepairCost();
+                            if (bid.equals(this.lastClearedFallback) && cost == this.lastClearedFallbackCost) {
+                                this.apexIndex++;
+                            } else {
+                                this.apexIndex = 0;
+                            }
+                            this.lastClearedFallback = bid;
+                            this.lastClearedFallbackCost = cost;
+                            int[] apexes = b.getApexes();
+                            if (apexes.length >= 2) {
+                                int idx = (this.apexIndex * 2) % apexes.length;
+                                double dx = apexes[idx] - me.getX();
+                                double dy = apexes[idx + 1] - me.getY();
+                                double dist = Math.sqrt(dx * dx + dy * dy);
+                                if (dist > 0) {
+                                    double scale = (dist + 20000) / dist;
+                                    int farX = (int) (me.getX() + dx * scale);
+                                    int farY = (int) (me.getY() + dy * scale);
+                                    System.out.println("  [clear-fb] bid=" + bid + " cost=" + cost
+                                            + " apexIdx=" + apexIndex);
+                                    return new ActionClear(farX, farY);
+                                }
+                            }
+                        }
+                    }
+                    this.lastClearedFallback = null;
+                    this.lastClearedFallbackCost = -1;
+                }
+            }
+        } else if (pos != null) {
+            System.out.println("  [pos] " + pos.getStandardURN());
+        }
+
+        // ===== 5. RoadDetector 找目标 → ExtActionClear 生成动作 =====
         EntityID target = this.roadDetector.calc().getTarget();
         if (target != null) {
             Action action = this.actionExtClear.setTarget(target).calc().getAction();
             if (action != null) {
-                return action;
-            }
+                System.out.println("  [RoadDetector] target=" + target + " action=" + action.getClass().getSimpleName());
+                 return action;
+             }
+         } else {
+             System.out.println("  [RoadDetector] no target");
         }
 
         // ===== 5. 没有路障目标 → Search 探索 → Move =====
@@ -133,7 +213,7 @@ public class CxTacticsPoliceForce extends TacticsPoliceForce {
             }
         }
 
-        // ===== 6. 没有可做的事情 → 休息 =====
+        // ===== 7. 没有可做的事情 → 休息 =====
         return new ActionRest();
     }
 

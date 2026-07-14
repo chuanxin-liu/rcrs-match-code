@@ -13,19 +13,22 @@ import adf.impl.tactics.DefaultTacticsFireBrigade;
 import adf.impl.tactics.DefaultTacticsFireStation;
 import adf.impl.tactics.DefaultTacticsPoliceOffice;
 
+import meteor.CxIdleTactics.IdleAmbulanceTeam;
+import meteor.CxIdleTactics.IdleFireBrigade;
+
 /**
- * 自定义 Loader：警察用自己的 CxTacticsPoliceForce，其他用默认。
+ * 自定义 Loader：警察用自己的 CxTacticsPoliceForce，其他原地不动。
  */
 public class CxLoader extends AbstractLoader {
 
     @Override
     public TacticsAmbulanceTeam getTacticsAmbulanceTeam() {
-        return new DefaultTacticsAmbulanceTeam();
+        return new IdleAmbulanceTeam();
     }
 
     @Override
     public TacticsFireBrigade getTacticsFireBrigade() {
-        return new DefaultTacticsFireBrigade();
+        return new IdleFireBrigade();
     }
 
     @Override

@@ -8,13 +8,13 @@ import adf.core.component.tactics.TacticsFireStation;
 import adf.core.component.tactics.TacticsPoliceForce;
 import adf.core.component.tactics.TacticsPoliceOffice;
 import adf.impl.tactics.DefaultTacticsAmbulanceCentre;
-import adf.impl.tactics.DefaultTacticsAmbulanceTeam;
-import adf.impl.tactics.DefaultTacticsFireBrigade;
 import adf.impl.tactics.DefaultTacticsFireStation;
 import adf.impl.tactics.DefaultTacticsPoliceOffice;
-
+import adf.impl.tactics.DefaultTacticsPoliceForce;
 import meteor.CxIdleTactics.IdleAmbulanceTeam;
 import meteor.CxIdleTactics.IdleFireBrigade;
+
+
 
 /**
  * 自定义 Loader：警察用自己的 CxTacticsPoliceForce，其他原地不动。
@@ -33,7 +33,7 @@ public class CxLoader extends AbstractLoader {
 
     @Override
     public TacticsPoliceForce getTacticsPoliceForce() {
-        return new CxTacticsPoliceForce();  // ← 你自己的警察
+        return new DefaultTacticsPoliceForce();  // ← 你自己的警察
     }
 
     @Override

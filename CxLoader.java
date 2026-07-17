@@ -7,43 +7,37 @@ import adf.core.component.tactics.TacticsFireBrigade;
 import adf.core.component.tactics.TacticsFireStation;
 import adf.core.component.tactics.TacticsPoliceForce;
 import adf.core.component.tactics.TacticsPoliceOffice;
-import adf.impl.tactics.DefaultTacticsAmbulanceCentre;
-import adf.impl.tactics.DefaultTacticsFireStation;
 import adf.impl.tactics.DefaultTacticsPoliceOffice;
 import adf.impl.tactics.DefaultTacticsPoliceForce;
-import meteor.CxIdleTactics.IdleAmbulanceTeam;
-import meteor.CxIdleTactics.IdleFireBrigade;
-
-
-
 /**
- * 自定义 Loader：警察用自己的 CxTacticsPoliceForce，其他原地不动。
+ * Full-team loader. Rescue allocation is implemented in meteor; police keeps
+ * the proven custom road and clearing modules.
  */
 public class CxLoader extends AbstractLoader {
 
     @Override
     public TacticsAmbulanceTeam getTacticsAmbulanceTeam() {
-        return new IdleAmbulanceTeam();
+        return new CxTacticsAmbulanceTeam();
     }
 
     @Override
     public TacticsFireBrigade getTacticsFireBrigade() {
-        return new IdleFireBrigade();
+        return new CxTacticsFireBrigade();
     }
 
     @Override
     public TacticsPoliceForce getTacticsPoliceForce() {
-        return new DefaultTacticsPoliceForce();  // ← 你自己的警察
+        return new DefaultTacticsPoliceForce();
     }
 
     @Override
     public TacticsAmbulanceCentre getTacticsAmbulanceCentre() {
-        return new DefaultTacticsAmbulanceCentre();
+        return new CxTacticsAmbulanceCentre();
     }
 
     @Override
     public TacticsFireStation getTacticsFireStation() {
-        return new DefaultTacticsFireStation();
+        return new CxTacticsFireStation();
     }
 
     @Override

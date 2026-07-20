@@ -98,12 +98,12 @@ public final class CxHumanDetector extends HumanDetector {
             readyTransportTargets(tasks), agentInfo.getTime())
         : Set.of();
     if (keepCurrentTarget(
-        role, !readyTransportTargets.isEmpty())) {
+        role, readyTransportTargets)) {
       return this;
     }
     if (role == AMBULANCE_TEAM) {
       tasks = CxTransportTaskPlanner.prioritizeReadyTasks(
-          tasks, readyTransportTargets);
+          tasks, readyTransportTargets, agentInfo.getTime());
     }
     List<Human> agents = model.activeAgents(role);
     if (role == FIRE_BRIGADE) {
@@ -142,7 +142,7 @@ public final class CxHumanDetector extends HumanDetector {
 
   private boolean keepCurrentTarget(
       StandardEntityURN role,
-      boolean readyTransportExists) {
+      Set<EntityID> readyTransportTargets) {
     if (!(worldInfo.getEntity(result)
         instanceof Civilian civilian)
         || !civilian.isPositionDefined()
@@ -160,7 +160,9 @@ public final class CxHumanDetector extends HumanDetector {
     return role == AMBULANCE_TEAM
         && civilian.isDamageDefined()
         && civilian.getDamage() > 0
-        && (targetReady || !readyTransportExists);
+        && (targetReady
+            ? readyTransportTargets.contains(civilian.getID())
+            : readyTransportTargets.isEmpty());
   }
 
   private Set<EntityID> readyTransportTargets(
@@ -169,6 +171,12 @@ public final class CxHumanDetector extends HumanDetector {
     for (CxTask task : tasks) {
       if (worldInfo.getEntity(task.target())
           instanceof Civilian civilian
+          // Do not refresh the team-ready board from an indefinitely stale
+          // local snapshot. Direct perception or a fresh radio update puts
+          // the entity in Changed; the shared board then remembers it long
+          // enough for an ambulance to respond.
+          && worldInfo.getChanged().getChangedEntities()
+              .contains(civilian.getID())
           && civilian.isBuriednessDefined()
           && civilian.getBuriedness() <= 0) {
         ready.add(task.target());

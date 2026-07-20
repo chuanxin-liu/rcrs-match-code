@@ -54,13 +54,18 @@ final class CxTransportTaskPlanner {
   }
 
   static List<CxTask> prioritizeReadyTasks(
-      List<CxTask> tasks, Set<EntityID> readyTargets) {
-    if (readyTargets.isEmpty()) {
-      return tasks;
-    }
+      List<CxTask> tasks, Set<EntityID> readyTargets,
+      int time) {
     return tasks.stream()
-        .filter(task -> readyTargets.contains(task.target()))
+        .filter(task -> !isHandled(task.target(), time))
+        .filter(task -> readyTargets.isEmpty()
+            || readyTargets.contains(task.target()))
         .collect(Collectors.toList());
+  }
+
+  private static boolean isHandled(
+      EntityID target, int time) {
+    return HANDLED_UNTIL.getOrDefault(target, -1) >= time;
   }
 
   static void clearForTest() {

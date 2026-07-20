@@ -11,7 +11,7 @@ import meteor.agent.CxPoliceTactics;
 /**
  * Entry point for the Meteor platoon agents.
  *
- * <p>Meteor V10 is deliberately decentralised. Centre tactics are
+ * <p>Meteor V13 is deliberately decentralised. Centre tactics are
  * inherited only to satisfy the loader contract; launch.cfg disables all
  * centre connections.</p>
  */

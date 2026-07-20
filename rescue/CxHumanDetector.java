@@ -11,9 +11,11 @@ import adf.core.agent.info.ScenarioInfo;
 import adf.core.agent.info.WorldInfo;
 import adf.core.agent.module.ModuleManager;
 import adf.core.component.module.complex.HumanDetector;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Comparator;
+import java.util.Set;
 import meteor.fire.CxFireTaskPlanner;
 import meteor.allocation.CxAllocation;
 import meteor.model.CxWorldModel;
@@ -54,6 +56,8 @@ public final class CxHumanDetector extends HumanDetector {
   public HumanDetector calc() {
     Human passenger = agentInfo.someoneOnBoard();
     if (passenger != null) {
+      CxTransportTaskPlanner.markHandled(
+          passenger.getID(), agentInfo.getTime());
       if (!passenger.getID().equals(passengerID)
           || passengerDestination == null) {
         passengerID = passenger.getID();
@@ -88,10 +92,19 @@ public final class CxHumanDetector extends HumanDetector {
       result = null;
       return this;
     }
-    if (keepCurrentTarget(role)) {
+    List<CxTask> tasks = model.civilianTasks(role);
+    Set<EntityID> readyTransportTargets = role == AMBULANCE_TEAM
+        ? CxTransportTaskPlanner.teamReadyTargets(
+            readyTransportTargets(tasks), agentInfo.getTime())
+        : Set.of();
+    if (keepCurrentTarget(
+        role, !readyTransportTargets.isEmpty())) {
       return this;
     }
-    List<CxTask> tasks = model.civilianTasks(role);
+    if (role == AMBULANCE_TEAM) {
+      tasks = CxTransportTaskPlanner.prioritizeReadyTasks(
+          tasks, readyTransportTargets);
+    }
     List<Human> agents = model.activeAgents(role);
     if (role == FIRE_BRIGADE) {
       List<CxTask> unified = new java.util.ArrayList<>(tasks);
@@ -127,7 +140,9 @@ public final class CxHumanDetector extends HumanDetector {
         ? 1_000_000_000 : waiting * 10_000_000;
   }
 
-  private boolean keepCurrentTarget(StandardEntityURN role) {
+  private boolean keepCurrentTarget(
+      StandardEntityURN role,
+      boolean readyTransportExists) {
     if (!(worldInfo.getEntity(result)
         instanceof Civilian civilian)
         || !civilian.isPositionDefined()
@@ -140,8 +155,25 @@ public final class CxHumanDetector extends HumanDetector {
     if (role == FIRE_BRIGADE) {
       return CxRescueLedger.effectiveBuriedness(civilian) > 0;
     }
+    boolean targetReady = civilian.isBuriednessDefined()
+        && civilian.getBuriedness() <= 0;
     return role == AMBULANCE_TEAM
         && civilian.isDamageDefined()
-        && civilian.getDamage() > 0;
+        && civilian.getDamage() > 0
+        && (targetReady || !readyTransportExists);
+  }
+
+  private Set<EntityID> readyTransportTargets(
+      List<CxTask> tasks) {
+    Set<EntityID> ready = new HashSet<>();
+    for (CxTask task : tasks) {
+      if (worldInfo.getEntity(task.target())
+          instanceof Civilian civilian
+          && civilian.isBuriednessDefined()
+          && civilian.getBuriedness() <= 0) {
+        ready.add(task.target());
+      }
+    }
+    return ready;
   }
 }
